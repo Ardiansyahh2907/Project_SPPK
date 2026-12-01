@@ -1,0 +1,179 @@
+
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Sistem Pemantauan Performa Karyawan">
+  <meta name="theme-color" content="#192953">
+
+  <title>SPPK | Employee Performance</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
+    rel="stylesheet"
+  >
+
+  <link rel="stylesheet" href="css/style.css">
+
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="js/script.js" defer></script>
+</head>
+
+<body>
+  <div class="app-shell">
+
+    <aside class="sidebar" id="sidebar">
+
+      <a class="brand" href="#" aria-label="SPPK Dashboard">
+        <span class="brand-mark">S</span>
+
+        <span>
+          <strong>SPPK<span class="brand-dot">.</span></strong>
+          <small>Employee Performance</small>
+        </span>
+      </a>
+
+      <div class="sidebar-role">
+        <label for="roleSelect">MODE DEMO / ROLE</label>
+
+        <select id="roleSelect">
+          <option value="employee">Karyawan</option>
+          <option value="hr">HR</option>
+          <option value="admin">Super Admin</option>
+        </select>
+      </div>
+
+      <nav
+        class="sidebar-nav"
+        id="sidebarNav"
+        aria-label="Navigasi utama"
+      ></nav>
+
+      <div class="sidebar-footer">
+        <div class="avatar" id="sidebarAvatar">HR</div>
+
+        <div class="user-meta">
+          <strong id="sidebarName">HR</strong>
+          <span id="sidebarRole">Admin</span>
+        </div>
+
+        <button
+          type="button"
+          class="icon-button logout-button"
+          id="resetDataBtn"
+          title="Reset data demo"
+          aria-label="Reset data demo"
+        >↻</button>
+      </div>
+
+    </aside>
+
+    <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+
+    <div class="main-area">
+
+      <header class="topbar">
+
+        <div class="topbar-left">
+
+          <button
+            type="button"
+            class="icon-button menu-toggle"
+            id="menuToggle"
+            aria-label="Buka navigasi"
+            aria-expanded="false"
+            aria-controls="sidebar"
+          >☰</button>
+
+          <div>
+            <div class="eyebrow">
+              SISTEM PEMANTAUAN PERFORMA KARYAWAN
+            </div>
+
+            <h1 id="pageTitle">Dashboard</h1>
+          </div>
+
+        </div>
+
+        <div class="topbar-actions">
+
+          <span class="date-label" id="currentDate"></span>
+
+          <button
+            type="button"
+            class="icon-button notification-button"
+            id="notificationBtn"
+            aria-label="Notifikasi"
+          >
+            ♧
+            <span class="notification-dot"></span>
+          </button>
+
+          <button
+            type="button"
+            class="profile-chip"
+            id="profileButton"
+            aria-label="Profil pengguna"
+          >
+            <span class="avatar avatar-small" id="topAvatar">JD</span>
+            <span class="profile-chip-name" id="topName">John Doe</span>
+            <span class="chevron">⌄</span>
+          </button>
+
+        </div>
+
+      </header>
+
+      <main
+        class="page-content"
+        id="pageContent"
+        tabindex="-1"
+      ></main>
+
+      <footer class="app-footer">
+        <span>
+          © 2026 SPPK — Sistem Pemantauan Performa Karyawan
+        </span>
+
+        <span>
+          Prototype Tahap 2 · Data demo tersimpan di browser
+        </span>
+      </footer>
+
+    </div>
+
+  </div>
+
+  <div
+    class="toast-region"
+    id="toastRegion"
+    aria-live="polite"
+    aria-atomic="true"
+  ></div>
+
+  <dialog class="modal" id="appModal">
+
+    <div class="modal-header">
+      <div>
+        <p class="eyebrow" id="modalEyebrow">FORMULIR</p>
+        <h2 id="modalTitle">Tambah Data</h2>
+      </div>
+
+      <button
+        type="button"
+        class="icon-button"
+        id="modalClose"
+        aria-label="Tutup"
+      >×</button>
+    </div>
+
+    <form id="modalForm" class="modal-body"></form>
+
+  </dialog>
+
+</body>
+</html>
