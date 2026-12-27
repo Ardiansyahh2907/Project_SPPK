@@ -1,4 +1,3 @@
-
 document.addEventListener("DOMContentLoaded", () => {
   const $ = (selector) => document.querySelector(selector);
 
@@ -40,6 +39,10 @@ document.addEventListener("DOMContentLoaded", () => {
       { id: 1, employeeId: 1, sender: "HR", message: "Pertahankan konsistensi pekerjaan dan tingkatkan dokumentasi proyek.", date: "2026-12-01" },
       { id: 2, employeeId: 2, sender: "HR", message: "Hasil pekerjaan sangat baik. Pertahankan kreativitas.", date: "2026-12-01" }
     ],
+    periods: [
+      { id: 1, name: "November 2026" },
+      { id: 2, name: "Desember 2026" }
+    ],
     activities: [
       { id: 1, activity: "Data demo berhasil dimuat", date: "2026-12-01" }
     ],
@@ -55,9 +58,15 @@ document.addEventListener("DOMContentLoaded", () => {
     data = structuredClone(initialData);
   }
 
+  if (!Array.isArray(data.periods)) {
+    const legacyPeriods = [...new Set((data.assessments || []).map(item => item.period).filter(Boolean))];
+    data.periods = legacyPeriods.map((name, index) => ({ id: index + 1, name }));
+  }
+
   let currentRole = "employee";
   let currentPage = "dashboard";
   let performanceChart = null;
+  let statusChart = null;
   let modalHandler = null;
 
   const navigation = {
@@ -113,8 +122,151 @@ document.addEventListener("DOMContentLoaded", () => {
     admin: "Super Admin"
   };
 
+  let apiReady = false;
+  let currentUser = null;
+
+  async function apiGet(path) {
+    return window.API.get(path);
+  }
+
+  async function apiPost(path, body) {
+    return window.API.post(path, body);
+  }
+
+  async function loadBackendData() {
+    if (!window.API) return;
+
+    const me = await apiGet('/me');
+    currentUser = me.data || null;
+
+    if (!currentUser) {
+      throw new Error('Sesi pengguna tidak ditemukan. Silakan login kembali.');
+    }
+
+    const roleRaw = String(currentUser.role || currentUser.role_name || '').toLowerCase();
+
+    currentRole = roleRaw.includes('admin') && !roleRaw.includes('hr')
+      ? 'admin'
+      : roleRaw.includes('hr')
+        ? 'hr'
+        : 'employee';
+
+    roleSelect.value = currentRole;
+    data.currentUserId = Number(currentUser.id || currentUser.user_id || 0);
+
+    const jobs = currentRole === 'employee'
+      ? [apiGet('/profil'), apiGet('/kpi'), apiGet('/feedback')]
+      : [apiGet('/karyawan'), apiGet('/assessments'), apiGet('/feedback')];
+
+    const results = await Promise.all(jobs);
+
+    if (currentRole === 'employee') {
+      const profile = results[0].data || {};
+      const kpi = results[1].data || {};
+      const feedback = results[2].data || [];
+
+      const employeeId = Number(profile.employee_id || profile.id || 0);
+
+      data.employees = [{
+        id: employeeId,
+        userId: data.currentUserId,
+        name: profile.name || currentUser.name || 'Karyawan',
+        email: profile.email || currentUser.email || '',
+        division: profile.division_name || profile.division || '-',
+        position: profile.position || '-',
+        status: profile.status === 'inactive' ? 'Tidak Aktif' : 'Aktif'
+      }];
+
+      data.currentEmployeeId = employeeId;
+      data.currentUserId = employeeId;
+
+      data.targets = (kpi.kpi || []).map(item => {
+        const progress = Number(
+          item.persentase ??
+          (Number(item.target)
+            ? Number(item.capaian) / Number(item.target) * 100
+            : 0)
+        );
+
+        return {
+          id: Number(item.target_id),
+          employeeId,
+          title: item.nama,
+          category: item.satuan || 'KPI',
+          deadline: item.end_date || '',
+          progress: Math.max(0, Math.min(100, progress)),
+          actualValue: Number(item.capaian || 0),
+          targetValue: Number(item.target || 0),
+          status: item.status === 'completed' ? 'Selesai' : getStatus(progress),
+          period: item.periode
+        };
+      });
+
+      data.feedback = feedback.map(item => ({
+        id: Number(item.id),
+        employeeId,
+        sender: item.sender_name || 'HR',
+        message: item.message,
+        date: item.created_at,
+        type: item.feedback_type
+      }));
+
+      data.assessments = [];
+    } else {
+      data.employees = (results[0].data || []).map(item => ({
+        id: Number(item.id),
+        userId: Number(item.user_id),
+        name: item.name,
+        email: item.email,
+        division: item.division_name || '-',
+        position: item.position || '-',
+        status: ['active', 'aktif'].includes(String(item.status).toLowerCase())
+          ? 'Aktif'
+          : 'Tidak Aktif',
+        employeeCode: item.employee_code,
+        divisionId: item.division_id
+      }));
+
+      data.assessments = (results[1].data || []).map(item => ({
+        id: Number(item.id),
+        employeeId: Number(item.employee_id),
+        period: item.period_name || '-',
+        periodId: Number(item.period_id),
+        score: Number(item.total_score || 0),
+        date: item.assessed_at || item.created_at,
+        note: item.notes || '',
+        status: item.status
+      }));
+
+      data.feedback = (results[2].data || []).map(item => ({
+        id: Number(item.id),
+        employeeId: Number(item.employee_id),
+        sender: item.sender_name || 'HR',
+        message: item.message,
+        date: item.created_at,
+        type: item.feedback_type
+      }));
+
+      data.targets = [];
+    }
+
+    data.periods = [
+      ...new Map(
+        data.assessments
+          .filter(x => x.periodId)
+          .map(x => [x.periodId, { id: x.periodId, name: x.period }])
+      ).values()
+    ];
+
+    apiReady = true;
+  }
+
   function saveData() {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+    } catch {
+      toast("Data gagal disimpan. Periksa kapasitas penyimpanan browser.", true);
+    }
   }
 
   function escapeHTML(value) {
@@ -145,7 +297,10 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function averageScore(items) {
     if (!items.length) return 0;
-    return Math.round(items.reduce((sum, item) => sum + item.score, 0) / items.length);
+
+    return Math.round(
+      items.reduce((sum, item) => sum + item.score, 0) / items.length
+    );
   }
 
   function getStatus(progress) {
@@ -156,6 +311,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function formatDate(value) {
     if (!value) return "-";
+
     return new Date(value + "T00:00:00").toLocaleDateString("id-ID", {
       day: "numeric",
       month: "short",
@@ -164,7 +320,12 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   function today() {
-    return new Date().toISOString().slice(0, 10);
+    const date = new Date();
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, "0");
+    const day = String(date.getDate()).padStart(2, "0");
+
+    return `${year}-${month}-${day}`;
   }
 
   function greeting() {
@@ -173,6 +334,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (hour >= 4 && hour < 11) return "Selamat Pagi";
     if (hour >= 11 && hour < 15) return "Selamat Siang";
     if (hour >= 15 && hour < 18) return "Selamat Sore";
+
     return "Selamat Malam";
   }
 
@@ -252,7 +414,9 @@ document.addEventListener("DOMContentLoaded", () => {
       `;
     }).join("");
 
-    const user = getCurrentEmployee();
+    const user = getCurrentEmployee() || {
+      name: currentUser?.name || "Pengguna"
+    };
 
     $("#sidebarName").textContent = user.name;
     $("#sidebarRole").textContent = roleNames[currentRole];
@@ -473,7 +637,9 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   function renderTargetTable(targets, showEmployee = false) {
-    if (!targets.length) return `<div class="empty-state">Belum ada target yang tersedia.</div>`;
+    if (!targets.length) {
+      return `<div class="empty-state">Belum ada target yang tersedia.</div>`;
+    }
 
     return `
       <div class="table-wrap">
@@ -493,6 +659,11 @@ document.addEventListener("DOMContentLoaded", () => {
             ${targets.map(target => {
               const employee = getEmployee(target.employeeId);
 
+              const actionButtons = currentRole === "employee"
+                ? `<button class="small-action" data-action="update-progress" data-id="${target.id}">Update Progress</button>`
+                : `<button class="small-action" data-action="edit-target" data-id="${target.id}">Edit</button>
+                   <button class="small-action" data-action="delete-target" data-id="${target.id}">Hapus</button>`;
+
               return `
                 <tr>
                   <td><strong>${escapeHTML(target.title)}</strong></td>
@@ -501,12 +672,7 @@ document.addEventListener("DOMContentLoaded", () => {
                   <td>${formatDate(target.deadline)}</td>
                   <td>${target.progress}%</td>
                   <td>${statusBadge(target.status)}</td>
-                  <td>
-                    <div class="table-actions">
-                      <button class="small-action" data-action="edit-target" data-id="${target.id}">Edit</button>
-                      ${currentRole !== "employee" ? `<button class="small-action" data-action="delete-target" data-id="${target.id}">Hapus</button>` : ""}
-                    </div>
-                  </td>
+                  <td><div class="table-actions">${actionButtons}</div></td>
                 </tr>
               `;
             }).join("")}
@@ -517,7 +683,9 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   function renderEmployeeTable(employees) {
-    if (!employees.length) return `<div class="empty-state">Belum ada karyawan.</div>`;
+    if (!employees.length) {
+      return `<div class="empty-state">Belum ada karyawan.</div>`;
+    }
 
     return `
       <div class="table-wrap">
@@ -535,7 +703,9 @@ document.addEventListener("DOMContentLoaded", () => {
           </thead>
           <tbody>
             ${employees.map(employee => {
-              const score = averageScore(data.assessments.filter(item => item.employeeId === employee.id));
+              const score = averageScore(
+                data.assessments.filter(item => item.employeeId === employee.id)
+              );
 
               return `
                 <tr>
@@ -562,7 +732,9 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   function renderAssessmentTable(items) {
-    if (!items.length) return `<div class="empty-state">Belum ada penilaian.</div>`;
+    if (!items.length) {
+      return `<div class="empty-state">Belum ada penilaian.</div>`;
+    }
 
     return `
       <div class="table-wrap">
@@ -597,7 +769,9 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   function renderFeedbackItems(items) {
-    if (!items.length) return `<div class="empty-state">Belum ada feedback.</div>`;
+    if (!items.length) {
+      return `<div class="empty-state">Belum ada feedback.</div>`;
+    }
 
     return `
       <div class="feedback-list">
@@ -657,7 +831,7 @@ document.addEventListener("DOMContentLoaded", () => {
         ${statCard("Total Target", targets.length, "Target pribadi", "◎")}
         ${statCard("Rata-rata Progress", `${targets.length ? Math.round(targets.reduce((sum, t) => sum + t.progress, 0) / targets.length) : 0}%`, "Capaian pekerjaan", "◷")}
         ${statCard("Selesai", targets.filter(t => t.progress === 100).length, "Target tercapai", "✓")}
-        ${statCard("Berjalan", targets.filter(t => t.progress < 100).length, "Target belum selesai", "↗")}
+        ${statCard("Berjalan", targets.filter(t => t.progress > 0 && t.progress < 100).length, "Target sedang dikerjakan", "↗")}
       </div>
 
       <section class="card section-card">
@@ -685,6 +859,7 @@ document.addEventListener("DOMContentLoaded", () => {
   function renderAssessment() {
     const targets = getMyTargets();
     const assessments = getMyAssessments();
+    const activePeriod = data.periods?.[data.periods.length - 1]?.name || "Belum tersedia";
 
     return `
       <div class="page-heading">
@@ -700,7 +875,7 @@ document.addEventListener("DOMContentLoaded", () => {
             <h3>Evaluasi Pencapaian</h3>
             <p>Isi penilaian mandiri berdasarkan hasil pekerjaan.</p>
           </div>
-          <span class="status status-info">Desember 2026</span>
+          <span class="status status-info">${escapeHTML(activePeriod)}</span>
         </div>
 
         <form id="selfAssessmentForm">
@@ -767,8 +942,7 @@ document.addEventListener("DOMContentLoaded", () => {
       </section>
     `;
   }
-
-  function renderFeedback() {
+    function renderFeedback() {
     const items = currentRole === "employee"
       ? data.feedback.filter(item => item.employeeId === data.currentUserId)
       : data.feedback;
@@ -819,25 +993,25 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   function renderPeriods() {
-    const periods = [...new Set(data.assessments.map(a => a.period))];
+    const periods = data.periods || [];
 
     return `
       <div class="page-heading">
         <div>
           <h2>Periode Penilaian</h2>
-          <p>Ringkasan periode evaluasi kinerja karyawan.</p>
+          <p>Kelola periode evaluasi dan pantau jumlah penilaian pada setiap periode.</p>
         </div>
         <button class="btn btn-primary" data-action="add-period">+ Tambah Periode</button>
       </div>
 
       <section class="card section-card">
-        ${sectionHeader("Periode Tersedia", "Periode berdasarkan data penilaian.")}
+        ${sectionHeader("Periode Tersedia", "Daftar periode penilaian yang telah dibuat.")}
         <div class="card-padding">
           ${periods.map(period => `
             <div class="goal-item">
               <div class="goal-top">
-                <strong>${escapeHTML(period)}</strong>
-                <span>${data.assessments.filter(a => a.period === period).length} penilaian</span>
+                <strong>${escapeHTML(period.name)}</strong>
+                <span>${data.assessments.filter(a => a.period === period.name).length} penilaian</span>
               </div>
             </div>
           `).join("")}
@@ -981,12 +1155,17 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   function renderChart() {
-    if (typeof Chart === "undefined") return;
-
     if (performanceChart) {
       performanceChart.destroy();
       performanceChart = null;
     }
+
+    if (statusChart) {
+      statusChart.destroy();
+      statusChart = null;
+    }
+
+    if (typeof Chart === "undefined") return;
 
     const canvas = $("#performanceChart");
     if (!canvas) return;
@@ -1040,7 +1219,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const statusCanvas = $("#statusChart");
 
     if (statusCanvas) {
-      new Chart(statusCanvas, {
+      statusChart = new Chart(statusCanvas, {
         type: "doughnut",
         data: {
           labels: ["Selesai", "Berjalan", "Belum Dimulai"],
@@ -1166,7 +1345,15 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   function addTarget(existing = null) {
+    toast("Pembuatan dan pengubahan target KPI belum tersedia pada endpoint backend.", true);
+    return;
+
     const target = existing || {};
+
+    if (!data.employees.length) {
+      toast("Tambahkan data karyawan terlebih dahulu.", true);
+      return;
+    }
 
     const employeeOptions = data.employees.map(e => e.name);
 
@@ -1181,8 +1368,8 @@ document.addEventListener("DOMContentLoaded", () => {
         const employee = data.employees.find(e => e.name === form.get("employeeName"));
         const progress = Number(form.get("progress"));
 
-        if (progress < 0 || progress > 100) {
-          toast("Progress harus antara 0 sampai 100.", true);
+        if (!Number.isFinite(progress) || progress < 0 || progress > 100) {
+          toast("Progress harus berupa angka antara 0 sampai 100.", true);
           return false;
         }
 
@@ -1224,19 +1411,35 @@ document.addEventListener("DOMContentLoaded", () => {
           return false;
         }
 
-        target.progress = progress;
-        target.status = getStatus(progress);
+        (async () => {
+          try {
+            const actualValue = target.targetValue > 0
+              ? target.targetValue * progress / 100
+              : progress;
 
-        logActivity(`Memperbarui progress: ${target.title} (${progress}%)`);
-        saveData();
-        renderPage();
-        toast("Progress berhasil diperbarui.");
-        closeModal();
+            await apiPost(`/kpi/${target.id}/progres`, {
+              actual_value: actualValue
+            });
+
+            target.actualValue = actualValue;
+            target.progress = progress;
+            target.status = getStatus(progress);
+
+            renderPage();
+            toast("Progress berhasil diperbarui ke database.");
+            closeModal();
+          } catch (error) {
+            toast(error.message || "Gagal memperbarui progress.", true);
+          }
+        })();
       }
     );
   }
 
   function addEmployee(existing = null) {
+    toast("Penambahan dan pengubahan data karyawan belum tersedia pada endpoint backend.", true);
+    return;
+
     const employee = existing || {};
 
     openModal(
@@ -1283,60 +1486,99 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   function addAssessment() {
+    if (!data.employees.length || !data.periods.length) {
+      toast("Belum ada karyawan atau periode penilaian aktif di database.", true);
+      return;
+    }
+
     openModal(
       "Tambah Penilaian",
       selectField("Karyawan", "employeeId", data.employees.map(e => String(e.id))) +
-      field("Periode", "period", "Desember 2026") +
-      field("Skor (0-100)", "score", 85, "number") +
-      field("Catatan", "note", "", "text"),
+      selectField("Periode", "periodId", data.periods.map(p => String(p.id))) +
+      field("Catatan", "note", "", "text", false),
       form => {
-        const score = Number(form.get("score"));
+        (async () => {
+          try {
+            const created = await apiPost('/assessments', {
+              employee_id: Number(form.get('employeeId')),
+              period_id: Number(form.get('periodId')),
+              notes: form.get('note').trim()
+            });
 
-        if (score < 0 || score > 100 || !Number.isFinite(score)) {
-          toast("Skor harus antara 0 sampai 100.", true);
-          return false;
-        }
+            const id = Number(created.data?.id);
 
-        data.assessments.push({
-          id: Date.now(),
-          employeeId: Number(form.get("employeeId")),
-          period: form.get("period").trim(),
-          score,
-          date: today(),
-          note: form.get("note").trim()
-        });
+            if (id) {
+              const detail = await apiGet(`/assessments/${id}`);
+              const details = (detail.data?.details || []).map(item => ({
+                employee_target_id: Number(item.employee_target_id),
+                score: Number(item.score || 0),
+                notes: item.notes || ''
+              }));
 
-        logActivity("Menambahkan penilaian kinerja.");
-        saveData();
-        renderPage();
-        toast("Penilaian berhasil disimpan.");
-        closeModal();
+              if (details.length) {
+                await apiPost(`/assessments/${id}/details`, { details });
+              }
+            }
+
+            const refreshed = await apiGet('/assessments');
+
+            data.assessments = (refreshed.data || []).map(item => ({
+              id: Number(item.id),
+              employeeId: Number(item.employee_id),
+              period: item.period_name || '-',
+              periodId: Number(item.period_id),
+              score: Number(item.total_score || 0),
+              date: item.assessed_at || item.created_at,
+              note: item.notes || '',
+              status: item.status
+            }));
+
+            renderPage();
+            closeModal();
+            toast('Penilaian berhasil dibuat sebagai draft.');
+          } catch (error) {
+            toast(error.message || 'Gagal membuat penilaian.', true);
+          }
+        })();
       }
     );
   }
 
   function addFeedback() {
+    if (currentRole === 'employee') return;
+
     openModal(
       "Berikan Feedback",
       selectField("Karyawan", "employeeId", data.employees.map(e => String(e.id))) +
-      `<div class="form-field full">
-        <label for="field-message">Pesan Feedback</label>
-        <textarea class="form-control" id="field-message" name="message" required></textarea>
-      </div>`,
+      selectField("Jenis Feedback", "feedbackType", ["positive", "improvement", "general"], "general") +
+      `<div class="form-field full"><label for="field-message">Pesan Feedback</label><textarea class="form-control" id="field-message" name="message" required></textarea></div>`,
       form => {
-        data.feedback.push({
-          id: Date.now(),
-          employeeId: Number(form.get("employeeId")),
-          sender: currentRole === "admin" ? "Super Admin" : "HR",
-          message: form.get("message").trim(),
-          date: today()
-        });
+        (async () => {
+          try {
+            await apiPost('/feedback', {
+              employee_id: Number(form.get('employeeId')),
+              message: form.get('message').trim(),
+              feedback_type: form.get('feedbackType')
+            });
 
-        logActivity("Mengirim feedback kepada karyawan.");
-        saveData();
-        renderPage();
-        toast("Feedback berhasil dikirim.");
-        closeModal();
+            const result = await apiGet('/feedback');
+
+            data.feedback = (result.data || []).map(item => ({
+              id: Number(item.id),
+              employeeId: Number(item.employee_id),
+              sender: item.sender_name || 'HR',
+              message: item.message,
+              date: item.created_at,
+              type: item.feedback_type
+            }));
+
+            renderPage();
+            closeModal();
+            toast('Feedback berhasil dikirim.');
+          } catch (error) {
+            toast(error.message || 'Gagal mengirim feedback.', true);
+          }
+        })();
       }
     );
   }
@@ -1348,20 +1590,19 @@ document.addEventListener("DOMContentLoaded", () => {
       form => {
         const period = form.get("period").trim();
 
-        if (!period) return false;
+        if (!period) {
+          toast("Nama periode wajib diisi.", true);
+          return false;
+        }
 
-        if (data.assessments.some(a => a.period.toLowerCase() === period.toLowerCase())) {
+        if (data.periods.some(item => item.name.toLowerCase() === period.toLowerCase())) {
           toast("Periode tersebut sudah tersedia.", true);
           return false;
         }
 
-        data.assessments.push({
+        data.periods.push({
           id: Date.now(),
-          employeeId: data.employees[0].id,
-          period,
-          score: 0,
-          date: today(),
-          note: "Periode baru dibuat."
+          name: period
         });
 
         logActivity(`Membuat periode penilaian: ${period}`);
@@ -1402,7 +1643,10 @@ document.addEventListener("DOMContentLoaded", () => {
       row.map(value => `"${String(value).replace(/"/g, '""')}"`).join(",")
     ).join("\n");
 
-    const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8;" });
+    const blob = new Blob(["\uFEFF" + csv], {
+      type: "text/csv;charset=utf-8;"
+    });
+
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
 
@@ -1419,6 +1663,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const id = Number(button.dataset.id);
 
     if (action === "add-target") addTarget();
+
     if (action === "edit-target") {
       const target = data.targets.find(t => t.id === id);
       if (target) addTarget(target);
@@ -1429,9 +1674,12 @@ document.addEventListener("DOMContentLoaded", () => {
       if (target) updateProgress(target);
     }
 
-    if (action === "delete-target") deleteItem("targets", id, "target");
+    if (action === "delete-target") {
+      deleteItem("targets", id, "target");
+    }
 
     if (action === "add-employee") addEmployee();
+
     if (action === "edit-employee") {
       const employee = getEmployee(id);
       if (employee) addEmployee(employee);
@@ -1496,15 +1744,23 @@ document.addEventListener("DOMContentLoaded", () => {
     const rating = Number(form.get("rating"));
     const note = form.get("note").trim();
 
+    if (![1, 2, 3, 4, 5].includes(rating)) {
+      toast("Pilih penilaian diri antara 1 sampai 5.", true);
+      return;
+    }
+
     if (!note) {
       toast("Catatan evaluasi wajib diisi.", true);
       return;
     }
 
+    const period = data.periods?.[data.periods.length - 1]?.name || "Desember 2026";
+
     data.assessments.push({
       id: Date.now(),
       employeeId: data.currentUserId,
-      period: "Desember 2026",
+      targetId: target.id,
+      period,
       score: rating * 20,
       date: today(),
       note: `Self assessment ${rating}/5: ${note}`
@@ -1535,12 +1791,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (event.target === modal) closeModal();
   });
 
-  roleSelect.addEventListener("change", () => {
-    currentRole = roleSelect.value;
-    currentPage = "dashboard";
-    renderPage();
-    toast(`Mode ${roleNames[currentRole]} diaktifkan.`);
-  });
+  roleSelect.disabled = true;
 
   $("#menuToggle").addEventListener("click", () => {
     sidebar.classList.toggle("open");
@@ -1565,17 +1816,19 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   $("#resetDataBtn").addEventListener("click", () => {
-    if (!confirm("Reset seluruh data demo ke kondisi awal?")) return;
-
-    data = structuredClone(initialData);
-    saveData();
-    currentRole = "employee";
-    currentPage = "dashboard";
-    roleSelect.value = currentRole;
-    renderPage();
-    toast("Data demo berhasil direset.");
+    toast("Reset data demo dinonaktifkan karena data berasal dari database.", true);
   });
 
-  saveData();
-  renderPage();
+  (async () => {
+    try {
+      await loadBackendData();
+      renderPage();
+    } catch (error) {
+      toast(error.message || "Gagal memuat data backend. Periksa server dan sesi login.", true);
+
+      if (typeof window.showLogin === "function") {
+        window.showLogin();
+      }
+    }
+  })();
 });

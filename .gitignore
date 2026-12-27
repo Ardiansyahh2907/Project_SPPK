@@ -1,0 +1,20 @@
+# Environment
+.env
+backend/.env
+
+# Dependencies
+backend/vendor/
+
+# Uploaded files
+backend/storage/uploads/*
+!backend/storage/uploads/.gitkeep
+
+# Temporary testing files
+backend/public/test-connection.php
+backend/public/test-repository.php
+backend/public/test-user-controller.php
+backend/public/test-user-service.php
+
+# System files
+.DS_Store
+Thumbs.db
