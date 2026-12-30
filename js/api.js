@@ -1,6 +1,10 @@
-// Samakan host dengan frontend (127.0.0.1) agar cookie session PHP
-// terkirim sebagai same-site; localhost vs 127.0.0.1 dianggap beda site.
-const API_BASE_URL = "http://127.0.0.1:8000/api";
+// Localhost memakai backend lokal (127.0.0.1 agar cookie sesi same-site dengan frontend).
+// Host lain memakai URL production dari js/config.js.
+const LOCAL_API_BASE_URL = "http://127.0.0.1:8000/api";
+const IS_LOCAL_HOST = ["localhost", "127.0.0.1", "::1"].includes(window.location.hostname);
+const API_BASE_URL = IS_LOCAL_HOST
+    ? LOCAL_API_BASE_URL
+    : String(window.SPPK_CONFIG?.productionApiBaseUrl || "").replace(/\/+$/, "") || "/api";
 
 let csrfToken = null;
 

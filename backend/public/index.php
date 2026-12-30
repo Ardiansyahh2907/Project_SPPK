@@ -1,12 +1,10 @@
 <?php
 
-error_reporting(E_ALL);
-ini_set('display_errors', '1');
-ini_set('log_errors', '1');
 require dirname(__DIR__) . '/vendor/autoload.php';
 
 use App\Cors;
 use App\Database;
+use App\Env;
 
 // Repositories
 use App\Repositories\UserRepository;
@@ -29,7 +27,6 @@ use App\Services\DivisionService;
 use App\Services\PeriodService;
 use App\Services\EmployeeTargetService;
 use App\Services\ActivityLogService;
-use App\Services\UploadService;
 
 
 // Controllers
@@ -42,21 +39,28 @@ use App\Controllers\DivisionController;
 use App\Controllers\PeriodController;
 use App\Controllers\EmployeeTargetController;
 use App\Controllers\ActivityLogController;
-use App\Controllers\UploadController;
 use App\Controllers\SelfAssessmentController;
 
 use App\Repositories\SelfAssessmentRepository;
 use App\Services\SelfAssessmentService;
+
+// Debug hanya aktif bila APP_DEBUG=true dan bukan production.
+error_reporting(E_ALL);
+ini_set('display_errors', Env::isDebug() ? '1' : '0');
+ini_set('display_startup_errors', Env::isDebug() ? '1' : '0');
+ini_set('log_errors', '1');
 
 header('Content-Type: application/json; charset=utf-8');
 
 Cors::handle();
 
 if (session_status() !== PHP_SESSION_ACTIVE) {
+    ini_set('session.use_strict_mode', '1');
     session_set_cookie_params([
         'lifetime' => 0,
         'path' => '/',
         'httponly' => true,
+        'secure' => Env::isProduction(),
         'samesite' => 'Lax'
     ]);
     session_start();
@@ -209,16 +213,6 @@ try {
     );
 
     // =====================================================
-    // UPLOAD
-    // =====================================================
-
-    $uploadService = new UploadService();
-
-    $uploadController = new UploadController(
-        $uploadService
-    );
-
-    // =====================================================
     // SELF ASSESSMENT
     // =====================================================
 
@@ -271,7 +265,6 @@ try {
         $periodController,
         $targetController,
         $activityLogController,
-        $uploadController,
         $selfAssessmentController,
         $input
     );

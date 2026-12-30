@@ -9,6 +9,9 @@ backend/vendor/
 backend/storage/uploads/*
 !backend/storage/uploads/.gitkeep
 
+# Runtime rate limit files
+backend/storage/rate-limit/
+
 # Temporary testing files
 backend/public/test-connection.php
 backend/public/test-repository.php

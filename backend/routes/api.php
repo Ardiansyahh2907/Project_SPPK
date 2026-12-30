@@ -10,11 +10,11 @@ use App\Controllers\DivisionController;
 use App\Controllers\PeriodController;
 use App\Controllers\EmployeeTargetController;
 use App\Controllers\ActivityLogController;
-use App\Controllers\UploadController;
 use App\Controllers\SelfAssessmentController;
 
 use App\Middleware\AuthMiddleware;
 use App\Middleware\RoleMiddleware;
+use App\Services\LoginRateLimiter;
 
 return function (
     string $method,
@@ -28,7 +28,6 @@ return function (
     PeriodController $periodController,
     EmployeeTargetController $targetController,
     ActivityLogController $activityLogController,
-    UploadController $uploadController,
     SelfAssessmentController $selfAssessmentController,
     array $input
 ): array {
@@ -73,9 +72,40 @@ return function (
     // =====================================================
 
     if ($method === 'POST' && $uri === '/api/login') {
+        // Rate limit percobaan login yang gagal:
+        // maks. 5 kali per IP+email dan 20 kali per IP dalam 15 menit.
+        $clientIp = $_SERVER['REMOTE_ADDR'] ?? 'unknown';
+        $loginEmail = is_string($input['email'] ?? null)
+            ? strtolower(trim($input['email']))
+            : '';
+
+        $pairLimiter = new LoginRateLimiter(5, 900);
+        $ipLimiter = new LoginRateLimiter(20, 900);
+        $pairKey = 'pair|' . $clientIp . '|' . $loginEmail;
+        $ipKey = 'ip|' . $clientIp;
+
+        $retryAfter = $pairLimiter->tooManyAttempts($pairKey)
+            ?? $ipLimiter->tooManyAttempts($ipKey);
+
+        if ($retryAfter !== null) {
+            header('Retry-After: ' . $retryAfter);
+
+            return $response(
+                429,
+                'Terlalu banyak percobaan login yang gagal. Silakan coba lagi dalam ' .
+                $retryAfter . ' detik.'
+            );
+        }
+
         $result = $userController->login($input);
 
+        if ($result['status'] === 401) {
+            $pairLimiter->hit($pairKey);
+            $ipLimiter->hit($ipKey);
+        }
+
         if ($result['status'] === 200) {
+            $pairLimiter->clear($pairKey);
             session_regenerate_id(true);
 
             $_SESSION['user'] = [
@@ -1115,37 +1145,8 @@ return function (
 
 
     // =====================================================
-    // FILE UPLOAD
-    // =====================================================
-
-    if ($method === 'POST' && $uri === '/api/upload') {
-        if (!isset($_FILES['file'])) {
-            return $response(
-                400,
-                'File tidak ditemukan. Gunakan field bernama file.'
-            );
-        }
-
-        $result = $uploadController->upload($_FILES['file']);
-
-        if (
-            isset($result['status']) &&
-            $result['status'] >= 200 &&
-            $result['status'] < 300
-        ) {
-            $recordActivity(
-                'UPLOAD_FILE',
-                'Mengunggah file: ' .
-                ($result['data']['original_name'] ?? 'file')
-            );
-        }
-
-        return $result;
-    }
-
-
-    // =====================================================
     // ROUTE NOT FOUND
+    // (Route /api/upload dinonaktifkan karena tidak dipakai frontend.)
     // =====================================================
 
     return $response(

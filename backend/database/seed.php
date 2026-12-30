@@ -6,11 +6,19 @@
  *   php database/seed.php
  *
  * Semua akun yang dibuat memakai password default: password123
+ * Seeder ini hanya untuk local/development dan ditolak saat APP_ENV=production.
  */
 
 require dirname(__DIR__) . '/vendor/autoload.php';
 
 use App\Database;
+use App\Env;
+
+// Cegah akun demo (password123) dibuat di production.
+if (Env::isProduction()) {
+    fwrite(STDERR, 'Seeder demo tidak dapat dijalankan saat APP_ENV=production.' . PHP_EOL);
+    exit(1);
+}
 
 try {
     $connection = Database::connect();
