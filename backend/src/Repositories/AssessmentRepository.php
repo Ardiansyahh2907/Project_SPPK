@@ -41,6 +41,38 @@ class AssessmentRepository implements AssessmentRepositoryInterface
         return $this->connection->query($sql)->fetchAll(PDO::FETCH_ASSOC);
     }
 
+    public function getForEmployee(int $userId): array
+    {
+        $sql = "
+            SELECT
+                a.id,
+                a.employee_id,
+                e.employee_code,
+                e.name AS employee_name,
+                a.period_id,
+                p.name AS period_name,
+                a.assessor_user_id,
+                u.name AS assessor_name,
+                a.total_score,
+                a.notes,
+                a.status,
+                a.assessed_at,
+                a.created_at
+            FROM assessments a
+            INNER JOIN employees e ON a.employee_id = e.id
+            INNER JOIN periods p ON a.period_id = p.id
+            INNER JOIN users u ON a.assessor_user_id = u.id
+            WHERE e.user_id = :user_id
+              AND a.status IN ('submitted', 'finalized')
+            ORDER BY a.id DESC
+        ";
+
+        $statement = $this->connection->prepare($sql);
+        $statement->execute(['user_id' => $userId]);
+
+        return $statement->fetchAll(PDO::FETCH_ASSOC);
+    }
+
     public function findById(int $id): ?array
     {
         $sql = "
@@ -69,9 +101,16 @@ class AssessmentRepository implements AssessmentRepositoryInterface
     public function findForEmployee(int $assessmentId, int $userId): ?array
     {
         $sql = "
-            SELECT a.*
+            SELECT
+                a.*,
+                e.name AS employee_name,
+                e.employee_code,
+                p.name AS period_name,
+                u.name AS assessor_name
             FROM assessments a
             INNER JOIN employees e ON a.employee_id = e.id
+            INNER JOIN periods p ON a.period_id = p.id
+            INNER JOIN users u ON a.assessor_user_id = u.id
             WHERE a.id = :assessment_id
               AND e.user_id = :user_id
             LIMIT 1
@@ -299,5 +338,31 @@ class AssessmentRepository implements AssessmentRepositoryInterface
             'status_date' => $status,
             'id' => $id
         ]);
+    }
+
+    public function updateNotes(int $id, ?string $notes): bool
+    {
+        $sql = "
+            UPDATE assessments
+            SET notes = :notes
+            WHERE id = :id
+        ";
+
+        $statement = $this->connection->prepare($sql);
+
+        return $statement->execute([
+            'notes' => $notes,
+            'id' => $id
+        ]);
+    }
+
+    public function delete(int $id): bool
+    {
+        $sql = "DELETE FROM assessments WHERE id = :id";
+
+        $statement = $this->connection->prepare($sql);
+        $statement->execute(['id' => $id]);
+
+        return $statement->rowCount() > 0;
     }
 }

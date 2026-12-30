@@ -182,6 +182,18 @@ document.addEventListener("DOMContentLoaded", () => {
         logoutButton.style.display = "none";
     }
 
+    // Dipakai script.js saat pemuatan data backend gagal (mis. sesi berakhir).
+    window.showLogin = showLogin;
+
+    document.addEventListener("sppk:unauthorized", event => {
+        document.dispatchEvent(new CustomEvent("sppk:logged-out"));
+        showLogin();
+        showError(
+            event.detail ||
+            "Sesi Anda telah berakhir. Silakan login kembali."
+        );
+    });
+
     function showDashboard(user) {
         const roleName = user.role_name || user.role;
 
@@ -220,6 +232,10 @@ document.addEventListener("DOMContentLoaded", () => {
         appShell.style.display = "flex";
         authScreen.style.display = "none";
         logoutButton.style.display = "inline-block";
+
+        // Beri tahu script.js agar memuat data backend lalu me-render halaman.
+        // Tanpa ini, halaman pertama setelah login tetap kosong.
+        document.dispatchEvent(new CustomEvent("sppk:authenticated", { detail: user }));
     }
 
     authForm.addEventListener("submit", async event => {
@@ -254,6 +270,7 @@ document.addEventListener("DOMContentLoaded", () => {
         try {
             await API.logout();
 
+            document.dispatchEvent(new CustomEvent("sppk:logged-out"));
             showLogin();
             authForm.reset();
             hideError();
@@ -271,7 +288,10 @@ document.addEventListener("DOMContentLoaded", () => {
         } catch (error) {
             showLogin();
 
-            if (error.status !== 401) {
+            const isExpired = error.message &&
+                error.message.toLowerCase().includes("sesi");
+
+            if (error.status !== 401 || isExpired) {
                 showError(error.message);
             }
         }

@@ -43,11 +43,24 @@ use App\Controllers\PeriodController;
 use App\Controllers\EmployeeTargetController;
 use App\Controllers\ActivityLogController;
 use App\Controllers\UploadController;
+use App\Controllers\SelfAssessmentController;
+
+use App\Repositories\SelfAssessmentRepository;
+use App\Services\SelfAssessmentService;
 
 header('Content-Type: application/json; charset=utf-8');
 
 Cors::handle();
-session_start();
+
+if (session_status() !== PHP_SESSION_ACTIVE) {
+    session_set_cookie_params([
+        'lifetime' => 0,
+        'path' => '/',
+        'httponly' => true,
+        'samesite' => 'Lax'
+    ]);
+    session_start();
+}
 
 function sendResponse(array $response): void
 {
@@ -206,6 +219,22 @@ try {
     );
 
     // =====================================================
+    // SELF ASSESSMENT
+    // =====================================================
+
+    $selfAssessmentRepository = new SelfAssessmentRepository(
+        $connection
+    );
+
+    $selfAssessmentService = new SelfAssessmentService(
+        $selfAssessmentRepository
+    );
+
+    $selfAssessmentController = new SelfAssessmentController(
+        $selfAssessmentService
+    );
+
+    // =====================================================
     // REQUEST
     // =====================================================
 
@@ -243,6 +272,7 @@ try {
         $targetController,
         $activityLogController,
         $uploadController,
+        $selfAssessmentController,
         $input
     );
 

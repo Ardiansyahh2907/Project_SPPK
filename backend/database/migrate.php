@@ -73,7 +73,11 @@ try {
                 'batch' => $batch
             ]);
 
-            $connection->commit();
+            // DDL (CREATE TABLE) menyebabkan implicit commit di MySQL/MariaDB,
+            // sehingga transaksi bisa sudah berakhir sebelum commit() dipanggil.
+            if ($connection->inTransaction()) {
+                $connection->commit();
+            }
 
             echo "[OK] {$filename} berhasil dijalankan." . PHP_EOL;
 

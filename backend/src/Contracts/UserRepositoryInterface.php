@@ -21,4 +21,12 @@ interface UserRepositoryInterface
     public function updateLastLogin(int $id): bool;
 
     public function getProfileByUserId(int $userId): ?array;
+
+    public function getRoles(): array;
+
+    public function findAuthById(int $id): ?array;
+
+    public function updatePassword(int $id, string $password): bool;
+
+    public function updateProfile(int $id, string $name, string $email): bool;
 }

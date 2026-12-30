@@ -11,6 +11,7 @@ use App\Controllers\PeriodController;
 use App\Controllers\EmployeeTargetController;
 use App\Controllers\ActivityLogController;
 use App\Controllers\UploadController;
+use App\Controllers\SelfAssessmentController;
 
 use App\Middleware\AuthMiddleware;
 use App\Middleware\RoleMiddleware;
@@ -28,6 +29,7 @@ return function (
     EmployeeTargetController $targetController,
     ActivityLogController $activityLogController,
     UploadController $uploadController,
+    SelfAssessmentController $selfAssessmentController,
     array $input
 ): array {
 
@@ -83,6 +85,10 @@ return function (
                 'role_id' => $result['data']['role_id'],
                 'role' => $result['data']['role_name']
             ];
+            $_SESSION['last_activity'] = time();
+            $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+
+            $result['data']['csrf_token'] = $_SESSION['csrf_token'];
 
             try {
                 $activityLogController->record(
@@ -115,6 +121,28 @@ return function (
     $user = $authResult['data'];
     $role = $user['role'];
     $userId = (int) $user['id'];
+
+    // =====================================================
+    // CSRF MIDDLEWARE (POST, PUT, PATCH, DELETE)
+    // =====================================================
+
+    if (in_array($method, ['POST', 'PUT', 'PATCH', 'DELETE'], true)) {
+        $sentToken = $_SERVER['HTTP_X_CSRF_TOKEN'] ?? '';
+        $sessionToken = $_SESSION['csrf_token'] ?? '';
+
+        if (
+            !is_string($sentToken) ||
+            $sentToken === '' ||
+            !is_string($sessionToken) ||
+            $sessionToken === '' ||
+            !hash_equals($sessionToken, $sentToken)
+        ) {
+            return $response(
+                403,
+                'Token keamanan (CSRF) tidak valid. Muat ulang halaman lalu coba lagi.'
+            );
+        }
+    }
 
     // =====================================================
     // ROLE MIDDLEWARE
@@ -229,6 +257,37 @@ return function (
 
     if ($method === 'GET' && $uri === '/api/profil') {
         return $userController->profile($userId);
+    }
+
+    // =====================================================
+    // PROFILE: UPDATE
+    // =====================================================
+
+    if ($method === 'PUT' && $uri === '/api/profil') {
+        $result = $userController->updateProfile($userId, $input);
+
+        if ($result['status'] === 200) {
+            $_SESSION['user']['name'] = $input['name'];
+            $_SESSION['user']['email'] = strtolower(trim($input['email'] ?? ''));
+        }
+
+        return $runWithActivity(
+            fn() => $result,
+            'UPDATE_PROFILE',
+            'Memperbarui profil pengguna.'
+        );
+    }
+
+    // =====================================================
+    // PASSWORD: CHANGE
+    // =====================================================
+
+    if ($method === 'PUT' && $uri === '/api/password') {
+        return $runWithActivity(
+            fn() => $userController->changePassword($userId, $input),
+            'CHANGE_PASSWORD',
+            'Mengubah password pengguna.'
+        );
     }
 
     // =====================================================
@@ -466,6 +525,18 @@ return function (
     }
 
     // =====================================================
+    // ROLE LIST
+    // =====================================================
+
+    if ($method === 'GET' && $uri === '/api/roles') {
+        if (!$isManagement) {
+            return $response(403, 'Akses ditolak.');
+        }
+
+        return $userController->roles();
+    }
+
+    // =====================================================
     // CREATE USER
     // =====================================================
 
@@ -634,10 +705,7 @@ return function (
     // =====================================================
 
     if ($method === 'GET' && $uri === '/api/periods') {
-        if (!$isManagement) {
-            return $response(403, 'Akses data periode ditolak.');
-        }
-
+        // Semua pengguna login boleh membaca daftar periode (read-only).
         return $periodController->index();
     }
 
@@ -812,11 +880,11 @@ return function (
     // =====================================================
 
     if ($method === 'GET' && $uri === '/api/assessments') {
-        if (!$isManagement) {
-            return $response(403, 'Akses daftar penilaian ditolak.');
+        if ($isManagement) {
+            return $assessmentController->index();
         }
 
-        return $assessmentController->index();
+        return $assessmentController->indexForEmployee($userId);
     }
 
     // =====================================================
@@ -851,6 +919,52 @@ return function (
         return $assessmentController->show(
             $assessmentId,
             $isManagement ? null : $userId
+        );
+    }
+
+    // =====================================================
+    // UPDATE ASSESSMENT NOTES (DRAFT ONLY)
+    // =====================================================
+
+    if (
+        $method === 'PUT' &&
+        preg_match('#^/api/assessments/(\d+)$#', $uri, $matches)
+    ) {
+        if (!$isManagement) {
+            return $response(403, 'Akses mengubah penilaian ditolak.');
+        }
+
+        return $runWithActivity(
+            fn() => $assessmentController->update(
+                (int) $matches[1],
+                $input
+            ),
+            'UPDATE_ASSESSMENT',
+            'Memperbarui catatan penilaian ID: ' . $matches[1]
+        );
+    }
+
+    // =====================================================
+    // DELETE ASSESSMENT (DRAFT ONLY, SUPER ADMIN)
+    // =====================================================
+
+    if (
+        $method === 'DELETE' &&
+        preg_match('#^/api/assessments/(\d+)$#', $uri, $matches)
+    ) {
+        if (!$isAdmin) {
+            return $response(
+                403,
+                'Hanya Super Admin yang dapat menghapus penilaian.'
+            );
+        }
+
+        return $runWithActivity(
+            fn() => $assessmentController->destroy(
+                (int) $matches[1]
+            ),
+            'DELETE_ASSESSMENT',
+            'Menghapus penilaian ID: ' . $matches[1]
         );
     }
 
@@ -951,6 +1065,36 @@ return function (
             ),
             'CREATE_FEEDBACK',
             'Memberikan feedback kepada karyawan.'
+        );
+    }
+
+    // =====================================================
+    // SELF ASSESSMENT: LIST
+    // =====================================================
+
+    if ($method === 'GET' && $uri === '/api/self-assessments') {
+        return $selfAssessmentController->index($userId, $role);
+    }
+
+    // =====================================================
+    // SELF ASSESSMENT: CREATE (EMPLOYEE)
+    // =====================================================
+
+    if ($method === 'POST' && $uri === '/api/self-assessments') {
+        if (!$isEmployee) {
+            return $response(
+                403,
+                'Hanya Employee yang dapat mengirim self assessment.'
+            );
+        }
+
+        return $runWithActivity(
+            fn() => $selfAssessmentController->store(
+                $input,
+                $userId
+            ),
+            'CREATE_SELF_ASSESSMENT',
+            'Mengirim self assessment.'
         );
     }
 

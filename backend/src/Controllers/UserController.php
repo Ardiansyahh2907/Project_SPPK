@@ -58,6 +58,53 @@ class UserController
         ];
     }
 
+    public function roles(): array
+    {
+        return [
+            'status' => 200,
+            'message' => 'Data role berhasil diambil.',
+            'data' => $this->userRepository->getRoles()
+        ];
+    }
+
+    public function updateProfile(int $userId, array $data): array
+    {
+        try {
+            $this->userService->updateProfile($userId, $data);
+
+            return [
+                'status' => 200,
+                'message' => 'Profil berhasil diperbarui.',
+                'data' => $this->userRepository->getProfileByUserId($userId)
+            ];
+        } catch (InvalidArgumentException $e) {
+            return [
+                'status' => 422,
+                'message' => $e->getMessage(),
+                'data' => null
+            ];
+        }
+    }
+
+    public function changePassword(int $userId, array $data): array
+    {
+        try {
+            $this->userService->changePassword($userId, $data);
+
+            return [
+                'status' => 200,
+                'message' => 'Password berhasil diubah.',
+                'data' => null
+            ];
+        } catch (InvalidArgumentException $e) {
+            return [
+                'status' => 422,
+                'message' => $e->getMessage(),
+                'data' => null
+            ];
+        }
+    }
+
     public function store(array $data): array
     {
         try {

@@ -86,6 +86,7 @@ class UserRepository implements UserRepositoryInterface
         $sql = "
             SELECT
                 users.id,
+                users.role_id,
                 users.name,
                 users.email,
                 users.status,
@@ -189,10 +190,14 @@ class UserRepository implements UserRepositoryInterface
                 employees.position,
                 employees.email AS employee_email,
                 employees.phone,
-                employees.hire_date
+                employees.hire_date,
+                employees.status AS status,
+                employees.division_id,
+                divisions.name AS division_name
             FROM users
             INNER JOIN roles ON users.role_id = roles.id
             LEFT JOIN employees ON employees.user_id = users.id
+            LEFT JOIN divisions ON employees.division_id = divisions.id
             WHERE users.id = :user_id
             LIMIT 1
         ";
@@ -203,5 +208,66 @@ class UserRepository implements UserRepositoryInterface
         $result = $statement->fetch();
 
         return $result ?: null;
+    }
+
+    public function getRoles(): array
+    {
+        $sql = "
+            SELECT id, name, description
+            FROM roles
+            ORDER BY id ASC
+        ";
+
+        return $this->connection->query($sql)->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    public function findAuthById(int $id): ?array
+    {
+        $sql = "
+            SELECT id, password, status
+            FROM users
+            WHERE id = :id
+            LIMIT 1
+        ";
+
+        $statement = $this->connection->prepare($sql);
+        $statement->execute(['id' => $id]);
+
+        $result = $statement->fetch(PDO::FETCH_ASSOC);
+
+        return $result ?: null;
+    }
+
+    public function updatePassword(int $id, string $password): bool
+    {
+        $sql = "
+            UPDATE users
+            SET password = :password
+            WHERE id = :id
+        ";
+
+        $statement = $this->connection->prepare($sql);
+
+        return $statement->execute([
+            'password' => $password,
+            'id' => $id
+        ]);
+    }
+
+    public function updateProfile(int $id, string $name, string $email): bool
+    {
+        $sql = "
+            UPDATE users
+            SET name = :name, email = :email
+            WHERE id = :id
+        ";
+
+        $statement = $this->connection->prepare($sql);
+
+        return $statement->execute([
+            'name' => $name,
+            'email' => $email,
+            'id' => $id
+        ]);
     }
 }

@@ -23,6 +23,57 @@ class AssessmentController
         ];
     }
 
+    public function indexForEmployee(int $userId): array
+    {
+        return [
+            'status' => 200,
+            'message' => 'Riwayat penilaian berhasil diambil.',
+            'data' => $this->service->getEmployeeList($userId)
+        ];
+    }
+
+    public function update(int $id, array $data): array
+    {
+        try {
+            $this->service->updateNotes($id, $data);
+
+            return [
+                'status' => 200,
+                'message' => 'Catatan penilaian berhasil diperbarui.',
+                'data' => ['id' => $id]
+            ];
+        } catch (InvalidArgumentException $e) {
+            return [
+                'status' => $e->getMessage() === 'Penilaian tidak ditemukan.'
+                    ? 404
+                    : 422,
+                'message' => $e->getMessage(),
+                'data' => null
+            ];
+        }
+    }
+
+    public function destroy(int $id): array
+    {
+        try {
+            $this->service->deleteAssessment($id);
+
+            return [
+                'status' => 200,
+                'message' => 'Penilaian berhasil dihapus.',
+                'data' => null
+            ];
+        } catch (InvalidArgumentException $e) {
+            return [
+                'status' => $e->getMessage() === 'Penilaian tidak ditemukan.'
+                    ? 404
+                    : 422,
+                'message' => $e->getMessage(),
+                'data' => null
+            ];
+        }
+    }
+
     public function show(int $id, ?int $userId = null): array
     {
         try {

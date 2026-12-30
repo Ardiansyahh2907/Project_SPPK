@@ -19,6 +19,68 @@ class AssessmentService
         return $this->repository->getAll();
     }
 
+    public function getEmployeeList(int $userId): array
+    {
+        return $this->repository->getForEmployee($userId);
+    }
+
+    public function updateNotes(int $id, array $data): void
+    {
+        $assessment = $this->repository->findById($id);
+
+        if ($assessment === null) {
+            throw new InvalidArgumentException(
+                'Penilaian tidak ditemukan.'
+            );
+        }
+
+        if ($assessment['status'] !== 'draft') {
+            throw new InvalidArgumentException(
+                'Catatan penilaian hanya dapat diubah ketika berstatus draft.'
+            );
+        }
+
+        $notes = $data['notes'] ?? null;
+
+        if ($notes !== null && !is_string($notes)) {
+            throw new InvalidArgumentException(
+                'Catatan penilaian tidak valid.'
+            );
+        }
+
+        $notes = $notes === null ? '' : trim($notes);
+
+        if (strlen($notes) > 65535) {
+            throw new InvalidArgumentException(
+                'Catatan penilaian terlalu panjang.'
+            );
+        }
+
+        $this->repository->updateNotes(
+            $id,
+            $notes === '' ? null : $notes
+        );
+    }
+
+    public function deleteAssessment(int $id): void
+    {
+        $assessment = $this->repository->findById($id);
+
+        if ($assessment === null) {
+            throw new InvalidArgumentException(
+                'Penilaian tidak ditemukan.'
+            );
+        }
+
+        if ($assessment['status'] !== 'draft') {
+            throw new InvalidArgumentException(
+                'Hanya penilaian berstatus draft yang dapat dihapus.'
+            );
+        }
+
+        $this->repository->delete($id);
+    }
+
     public function getDetail(int $id): array
     {
         $assessment = $this->repository->findById($id);

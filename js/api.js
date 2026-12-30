@@ -1,21 +1,49 @@
-const API_BASE_URL = "http://localhost:8000/api";
+// Samakan host dengan frontend (127.0.0.1) agar cookie session PHP
+// terkirim sebagai same-site; localhost vs 127.0.0.1 dianggap beda site.
+const API_BASE_URL = "http://127.0.0.1:8000/api";
+
+let csrfToken = null;
 
 const API = {
+    setCsrfToken(token) {
+        if (token) {
+            csrfToken = String(token);
+        }
+    },
+
+    clearCsrfToken() {
+        csrfToken = null;
+    },
+
     async request(endpoint, options = {}) {
+        const method = (options.method || "GET").toUpperCase();
         const controller = new AbortController();
         const timeout = setTimeout(() => controller.abort(), 8000);
+        const isFormData = options.body instanceof FormData;
+
+        const headers = {
+            "Accept": "application/json",
+            ...options.headers
+        };
+
+        if (!isFormData) {
+            headers["Content-Type"] = "application/json";
+        }
+
+        if (
+            !["GET", "HEAD", "OPTIONS"].includes(method) &&
+            csrfToken
+        ) {
+            headers["X-CSRF-Token"] = csrfToken;
+        }
 
         try {
             const response = await fetch(`${API_BASE_URL}${endpoint}`, {
-                method: options.method || "GET",
+                method,
                 credentials: "include",
-                headers: {
-                    "Content-Type": "application/json",
-                    "Accept": "application/json",
-                    ...options.headers
-                },
+                headers,
                 body: options.body
-                    ? JSON.stringify(options.body)
+                    ? (isFormData ? options.body : JSON.stringify(options.body))
                     : undefined,
                 signal: controller.signal
             });
@@ -35,6 +63,18 @@ const API = {
 
                 error.status = response.status;
                 error.data = result.data;
+
+                if (
+                    response.status === 401 &&
+                    endpoint !== "/login" &&
+                    endpoint !== "/me"
+                ) {
+                    document.dispatchEvent(
+                        new CustomEvent("sppk:unauthorized", {
+                            detail: result.message
+                        })
+                    );
+                }
 
                 throw error;
             }
@@ -59,21 +99,31 @@ const API = {
         }
     },
 
-    login(email, password) {
-        return this.request("/login", {
+    async login(email, password) {
+        const result = await this.request("/login", {
             method: "POST",
             body: { email, password }
         });
+
+        this.setCsrfToken(result?.data?.csrf_token);
+
+        return result;
     },
 
-    logout() {
-        return this.request("/logout", {
-            method: "POST"
-        });
+    async logout() {
+        try {
+            return await this.request("/logout", {
+                method: "POST"
+            });
+        } finally {
+            this.clearCsrfToken();
+        }
     },
 
-    me() {
-        return this.request("/me");
+    async me() {
+        const result = await this.request("/me");
+        this.setCsrfToken(result?.data?.csrf_token);
+        return result;
     },
 
     get(endpoint) {

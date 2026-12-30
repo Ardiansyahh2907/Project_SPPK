@@ -6,6 +6,8 @@ interface AssessmentRepositoryInterface
 {
     public function getAll(): array;
 
+    public function getForEmployee(int $userId): array;
+
     public function findById(int $id): ?array;
 
     public function findForEmployee(int $assessmentId, int $userId): ?array;
@@ -27,4 +29,8 @@ interface AssessmentRepositoryInterface
     public function saveDetails(int $assessmentId, array $details): float;
 
     public function updateStatus(int $id, string $status): bool;
+
+    public function updateNotes(int $id, ?string $notes): bool;
+
+    public function delete(int $id): bool;
 }
